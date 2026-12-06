@@ -43,8 +43,12 @@ def register():
         description=_('IDS_FORMAT_DESC'),
         items=[
             ('xyznuvtb', 'xyznuvtb', _('IDS_FORMAT_UVTB')),
+            ('xyznuv2tb', 'xyznuv2tb', _('IDS_FORMAT_UV2TB')),
             ('xyznuvr', 'xyznuvr', _('IDS_FORMAT_UVR')),
             ('xyznuviiiwwtb', 'xyznuviiiwwtb', _('IDS_FORMAT_UVIIIWWTB')),
+            ('xyznuv2itb', 'xyznuv2itb', _('IDS_FORMAT_UV2ITB')),
+            ('xyznuviiiww', 'xyznuviiiww', _('IDS_FORMAT_UVIIIWW')),
+            ('xyznuviiiwwr', 'xyznuviiiwwr', _('IDS_FORMAT_UVIIIWWR')),
             ('xyznuv', 'xyznuv', _('IDS_FORMAT_UV')),
         ],
         default='xyznuvtb'  # 必须设为 items 中的一个 identifier

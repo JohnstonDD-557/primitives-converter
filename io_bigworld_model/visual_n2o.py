@@ -85,56 +85,54 @@ def Visual_new2old(file_path):
 
             # 在lod节点中找到对应所需的renderSet
             lod_v = root_v.find('lods').find('lod').find('renderSets')
-            for elem in lod_v.iter('renderSet'):
-                name_v.append(elem.text)
-                # 清理干扰判断的字符 (空格 缩进 换行)
-                name_v[i] = re.sub(' ', '', name_v[i])
-                name_v[i] = re.sub('\t', '', name_v[i])
-                name_v[i] = re.sub('\n', '', name_v[i])
-                i = i + 1
+            for elem in lod_v.findall('renderSet'):
+                name_v.append(re.sub(r'\s+', '', elem.text or ''))
 
-            # 处理renderSets节点
-            i = i - 1
-            renderSets_v = root_v.find('renderSets')    # 将renderSets中的对应节点搬出来 这里可能会搬出来很多一样的节点 or 丢掉很多节点也说不定
-            for elem in renderSets_v.iter('renderSet'):
-                # 检测是否为所需renderSet节点
-                # 读取name节点
-                n_name_v = elem.find('name').text
-                # 清理干扰判断的字符 (空格 缩进 换行)
-                n_name_v = re.sub(' ', '', n_name_v)
-                n_name_v = re.sub('\t', '', n_name_v)
-                n_name_v = re.sub('\n', '', n_name_v)
-                if n_name_v == name_v[i]:
-                    # 处理该renderSet节点
-                    o_renderSet_v = ET.SubElement(o_root_v, 'renderSet')    # 创建renderset节点
+            # 建立名称到renderSet节点的索引。旧逻辑将name_v倒序读取，
+            # 但renderSet仍按正序遍历，因此只有最后一个名称能匹配，导致
+            # 多renderSet的模型只转换出一个网格。
+            renderSets_v = root_v.find('renderSets')
+            render_sets_by_name = {}
+            for elem in renderSets_v.findall('renderSet'):
+                n_name_v = re.sub(r'\s+', '', elem.findtext('name') or '')
+                if n_name_v:
+                    render_sets_by_name.setdefault(n_name_v, elem)
 
-                    # treatAsWorldSpaceObject节点处理
-                    n_treatAsWorldSpaceObject_v = elem.find('treatAsWorldSpaceObject')  # 找出原文件中对应节点
-                    o_renderSet_v.append(n_treatAsWorldSpaceObject_v)  # 将子节点写入renderSet节点中
-                        
-                    # node节点处理
-                    nodes = elem.find('nodes')
-                    for elem_r in nodes.iter('node'):
-                        o_node_v = ET.SubElement(o_renderSet_v, 'node')
-                        o_node_v.text = elem_r.text
+            for render_set_name in name_v:
+                elem = render_sets_by_name.get(render_set_name)
+                if elem is None:
+                    print('   [Visual Convert Warning] renderSet not found: %s' % render_set_name)
+                    continue
 
-                    # geometry节点处理
-                    o_geometry_v = ET.SubElement(o_renderSet_v, 'geometry')
+                # 处理该renderSet节点
+                o_renderSet_v = ET.SubElement(o_root_v, 'renderSet')    # 创建renderset节点
 
-                    # vertices与primitive节点
-                    o_vertices_v = ET.SubElement(o_geometry_v, 'vertices')  # 建立vertices节点
-                    o_primitive_v = ET.SubElement(o_geometry_v, 'primitive')    # 建立primitive节点
-                    vertices_v = name_v[i] + '.vertices'
-                    indices_v = name_v[i] + '.indices'
-                    o_vertices_v.text = vertices_v
-                    o_primitive_v.text = indices_v
+                # treatAsWorldSpaceObject节点处理
+                n_treatAsWorldSpaceObject_v = elem.find('treatAsWorldSpaceObject')  # 找出原文件中对应节点
+                o_renderSet_v.append(n_treatAsWorldSpaceObject_v)  # 将子节点写入renderSet节点中
 
-                    # primitiveGroup节点
-                    o_primitiveGroup_v = ET.SubElement(o_geometry_v, 'primitiveGroup')
-                    o_primitiveGroup_v.text = '0'
-                    n_materal_v = elem.find('material')
-                    o_primitiveGroup_v.append(n_materal_v)
-                    i = i - 1
+                # node节点处理
+                nodes = elem.find('nodes')
+                for elem_r in nodes.iter('node'):
+                    o_node_v = ET.SubElement(o_renderSet_v, 'node')
+                    o_node_v.text = elem_r.text
+
+                # geometry节点处理
+                o_geometry_v = ET.SubElement(o_renderSet_v, 'geometry')
+
+                # vertices与primitive节点
+                o_vertices_v = ET.SubElement(o_geometry_v, 'vertices')  # 建立vertices节点
+                o_primitive_v = ET.SubElement(o_geometry_v, 'primitive')    # 建立primitive节点
+                vertices_v = render_set_name + '.vertices'
+                indices_v = render_set_name + '.indices'
+                o_vertices_v.text = vertices_v
+                o_primitive_v.text = indices_v
+
+                # primitiveGroup节点
+                o_primitiveGroup_v = ET.SubElement(o_geometry_v, 'primitiveGroup')
+                o_primitiveGroup_v.text = '0'
+                n_materal_v = elem.find('material')
+                o_primitiveGroup_v.append(n_materal_v)
 
             # 处理boundingBox节点
             n_boundingBox_v = ET.SubElement(o_root_v, 'boundingBox')  # 创建子节点 boundingBox

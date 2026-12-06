@@ -17,7 +17,10 @@ def decode_bone_index(byte):
     i.e. 3*n wrapped modulo 256.  Since 3 * 171 = 513 == 1 (mod 256), the
     inverse is the modular inverse:
         n = (byte * 171) & 0xFF
-    
+    Verified on anim_1234.primitives: its 109 distinct bytes (86 values == 0
+    mod 3 and 23 values == 2 mod 3) decode to exactly 0..108, matching the
+    109-node renderSet of 192_skin10Shape (a piecewise 86/85/85 interpretation
+    would map them to 0..85+171..193 and go out of range).
     """
     return (byte * 171) & 0xFF
 
@@ -50,6 +53,8 @@ def UnpackNormal(packed):
 class LoadDataMesh:
     PrimitiveGroups = None #List of groups for each set
     uv_list = None #UV sublist
+    uv2_list = None #Second UV sublist (xyznuv2tb / xyznuv2itb)
+    wire_radius_list = None #Per-vertex wire radius (xyznuviiiwwr)
     normal_list = None #Normal sublist
     tangent_list = None #Tangent sublist
     binormal_list = None #Binormal sublist
@@ -189,6 +194,7 @@ class LoadDataMesh:
         is_skinned = False #Is weighted type, used for main armament
         is_alpha = False #Is alpha type, used for nets and glass
         is_wire = False #Is wire type, used for railings and wires
+        has_uv2 = False #Has a second UV set
         
         if 'xyznuvtb' in vertices_type: #If standard type
             if self.__debug:
@@ -197,6 +203,14 @@ class LoadDataMesh:
             unpack_format = '<3fI2f2I'
             self.vertices_type='xyznuvtb'
 
+        elif 'xyznuv2tb' in vertices_type: #If dual-uv standard type
+            if self.__debug:
+                print('   [Import Debug] Dual-UV import')
+            byte_size = 40
+            unpack_format = '<3fI4f2I'
+            has_uv2 = True
+            self.vertices_type='xyznuv2tb'
+
         elif 'xyznuviiiwwtb' in vertices_type: #If weighted type
             if self.__debug:
                 print('   [Import Debug] Gun import')
@@ -204,6 +218,31 @@ class LoadDataMesh:
             unpack_format = '<3fI2f5B2I'
             is_skinned = True
             self.vertices_type='xyznuviiiwwtb'
+
+        elif 'xyznuv2itb' in vertices_type: #If weighted dual-uv type (harbour guns etc.)
+            if self.__debug:
+                print('   [Import Debug] Dual-UV weighted import')
+            byte_size = 45
+            unpack_format = '<3fI4f5B2I'
+            is_skinned = True
+            has_uv2 = True
+            self.vertices_type='xyznuv2itb'
+
+        elif 'xyznuviiiwwr' in vertices_type: #If skinned wire type (xyz n uv iii ww + wire radius)
+            if self.__debug:
+                print('   [Import Debug] Skinned wire import')
+            byte_size = 33
+            unpack_format = '<3fI2f5Bf'
+            is_skinned = True
+            self.vertices_type='xyznuviiiwwr'
+
+        elif 'xyznuviiiww' in vertices_type: #If weighted alpha type
+            if self.__debug:
+                print('   [Import Debug] Weighted alpha import')
+            byte_size = 29
+            unpack_format = '<3fI2f5B'
+            is_skinned = True
+            self.vertices_type='xyznuviiiww'
 
         elif 'xyznuvr' in vertices_type: #If wire type
             if self.__debug:
@@ -225,11 +264,14 @@ class LoadDataMesh:
             raise Exception("Unrecognized vertex format")
 
         vert_list = [] #List of vertices
+        wire_radii = [] #Per-vertex wire radius (xyznuviiiwwr only)
 
         for i in range(verticesCount):
             self.__pfile.seek(pos) #Goto vertex data position
 
             t, bn = None, None #Tangent, binormal
+            u2, v2 = 0.0, 0.0
+            wire_radius = None #Wire radius (xyznuviiiwwr only)
 
             if is_skinned:
                 if byte_size == 37:
@@ -240,11 +282,37 @@ class LoadDataMesh:
                         y=-y #Skinned is flipped?
                     IIIWW = (index_1, index_2, index_3, weight_1, weight_2)
 
+                elif byte_size == 45: #xyznuv2itb
+                    (x, z, y, n, u, v, u2, v2, index_1, index_2, index_3, weight_1, weight_2, t, bn) = unpack(unpack_format, self.__pfile.read(byte_size))
+                    if self.__load_bones:
+                        y=y
+                    else:
+                        y=-y
+                    IIIWW = (index_1, index_2, index_3, weight_1, weight_2)
+
+                elif byte_size == 29: #xyznuviiiww
+                    (x, z, y, n, u, v, index_1, index_2, index_3, weight_1, weight_2) = unpack(unpack_format, self.__pfile.read(byte_size))
+                    if self.__load_bones:
+                        y=y
+                    else:
+                        y=-y
+                    IIIWW = (index_1, index_2, index_3, weight_1, weight_2)
+
+                elif byte_size == 33: #xyznuviiiwwr
+                    (x, z, y, n, u, v, index_1, index_2, index_3, weight_1, weight_2, wire_radius) = unpack(unpack_format, self.__pfile.read(byte_size))
+                    if self.__load_bones:
+                        y=y
+                    else:
+                        y=-y
+                    IIIWW = (index_1, index_2, index_3, weight_1, weight_2)
+
             else:
                 if byte_size == 36:
                     (x, z, y, n1, n2, n3, u, v, r) = unpack(unpack_format, self.__pfile.read(byte_size))
                 elif byte_size == 32 and not is_alpha:
                     (x, z, y, n, u, v, t, bn) = unpack(unpack_format, self.__pfile.read(byte_size))
+                elif byte_size == 40: #xyznuv2tb
+                    (x, z, y, n, u, v, u2, v2, t, bn) = unpack(unpack_format, self.__pfile.read(byte_size))
                 elif byte_size == 32 and is_alpha:
                     (x, z, y, n1, n2, n3, u, v) = unpack(unpack_format, self.__pfile.read(byte_size))
                     
@@ -270,18 +338,25 @@ class LoadDataMesh:
             UV = Vector((u, 1-v))
             UV.freeze()
 
-            XYZNUV2TB = (XYZ, N, UV, T, BN)
+            UV2 = Vector((u2, 1-v2)) if has_uv2 else Vector((0.0, 0.0))
+            UV2.freeze()
+
+            XYZNUV2TB = (XYZ, N, UV, UV2, T, BN)
             if is_skinned:
                 XYZNUV2TB += ( IIIWW, )
             
             #Add to vertices list
             vert_list.append(XYZNUV2TB)
+            wire_radii.append(wire_radius)
             pos += byte_size #Shift to next vertice
 
         if not is_skinned: #Set sublists
-            (self.vertices, self.normal_list, self.uv_list, self.tangent_list, self.binormal_list) = zip(*vert_list)
+            (self.vertices, self.normal_list, self.uv_list, self.uv2_list, self.tangent_list, self.binormal_list) = zip(*vert_list)
         else: #Set sublists
-            (self.vertices, self.normal_list, self.uv_list, self.tangent_list, self.binormal_list, self.bones_info) = zip(*vert_list)
+            (self.vertices, self.normal_list, self.uv_list, self.uv2_list, self.tangent_list, self.binormal_list, self.bones_info) = zip(*vert_list)
+
+        if any(r is not None for r in wire_radii): #Skinned wire keeps its per-vertex radius
+            self.wire_radius_list = tuple(0.0 if r is None else r for r in wire_radii)
 
         self.indices = [] #Array of triangles
         self.__pfile.seek(iposition + self.PrimitiveGroups[0]['startIndex']*UINT_LEN+72) #Goto indices for the group

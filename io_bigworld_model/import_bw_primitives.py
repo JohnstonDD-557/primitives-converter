@@ -17,7 +17,7 @@ from bpy_extras.io_utils import unpack_list
 from mathutils import Vector,Matrix
 
 # 一些通用量
-supportFormats = {'xyznuvtb','xyznuvr','xyznuviiiwwtb','xyznuv'}    # 目前插件支持的格式
+supportFormats = {'xyznuvtb','xyznuv2tb','xyznuvr','xyznuviiiwwtb','xyznuv2itb','xyznuviiiww','xyznuviiiwwr','xyznuv'}    # 目前插件支持的格式
 
 #####################################################################
 # Get empty nodes
@@ -144,6 +144,19 @@ class BigWorldModelLoader:
                             for li in poly.loop_indices: #For each loop,
                                 vi = bmesh.loops[li].vertex_index #Get indices
                                 uv_layer[li].uv = dataMesh.uv_list[vi] #Map the vertex with each index
+
+                        if dataMesh.uv2_list is not None: #Second UV set (xyznuv2tb / xyznuv2itb)
+                            uv2_faces = bmesh.uv_layers.new() #Create new layer
+                            uv2_faces.name = 'uv2' #Rename
+                            uv2_layer = bmesh.uv_layers['uv2'].data[:]
+                            for poly in bmesh.polygons:
+                                for li in poly.loop_indices:
+                                    vi = bmesh.loops[li].vertex_index
+                                    uv2_layer[li].uv = dataMesh.uv2_list[vi]
+
+                        if dataMesh.wire_radius_list is not None: #Wire radius (xyznuviiiwwr), kept for export
+                            wire_attr = bmesh.attributes.new(name='wire_radius', type='FLOAT', domain='POINT')
+                            wire_attr.data.foreach_set('value', dataMesh.wire_radius_list)
                                 
                         _identifier = renderSet.findall('geometry/primitiveGroup')[0].find('material/identifier').text.strip() #Material identifier
                         material = bpy.data.materials.new(_identifier) #Create a new material

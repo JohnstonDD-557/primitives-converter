@@ -30,6 +30,20 @@ def packNormal(unpacked: Vector) -> int:
     return c_uint32(z^(y^x)).value
 
 #####################################################################
+# get_wire_radius
+
+#Wire radius of the skinned-wire format (xyznuviiiwwr).  The importer stores it in
+#a 'wire_radius' float attribute; models built from scratch fall back to the 0.002
+#the plugin has always used for wire models.
+def get_wire_radius(object, vert, default=0.002) -> float:
+    attributes = getattr(object.data, 'attributes', None)
+    if attributes is not None:
+        attribute = attributes.get('wire_radius')
+        if attribute is not None and attribute.domain == 'POINT' and vert.index < len(attribute.data):
+            return attribute.data[vert.index].value
+    return default
+
+#####################################################################
 # set_nodes
 
 #Recursively add nodes to the visual document
@@ -92,7 +106,7 @@ class BigWorldModelExporter(object):
             #Set indices and vertices names for object
             render_set['geometry']['vertices'] = '%s.vertices' % os.path.splitext(object.name)[0]
             render_set['geometry']['primitive'] = '%s.indices' % os.path.splitext(object.name)[0]
-            if 'xyznuviiiwwtb' in object.data.materials[0].Vertex_Format:
+            if 'iiiww' in object.data.materials[0].Vertex_Format:
                 for vg in object.vertex_groups:
                     render_set['nodes'].append( vg.name )
             else:
@@ -122,6 +136,15 @@ class BigWorldModelExporter(object):
             iv = 0 #Number of vertices
             ii = 0 #Number of indices i.e. edges
             uv_layer = object.data.uv_layers.active.data[:] #active uv map, should only be one
+            vertex_format = object.data.materials[0].Vertex_Format
+            uv2_layer = None
+            if 'xyznuv2tb' in vertex_format or 'xyznuv2itb' in vertex_format:
+                if 'uv2' in object.data.uv_layers:
+                    uv2_layer = object.data.uv_layers['uv2'].data[:]
+                elif len(object.data.uv_layers) > 1:
+                    uv2_layer = object.data.uv_layers[1].data[:]
+                if uv2_layer is None:
+                    raise Exception('Vertex format %s needs a second UV layer named "uv2"' % vertex_format)
 
             #Recalculate normals vectors
             if bpy.app.version <= (3,60,0):
@@ -146,25 +169,42 @@ class BigWorldModelExporter(object):
                         bn = object.data.loops[vertexIndex].bitangent.copy()
                         bn = packNormal(bn)
                         XYZNUVTB = (x, z, y, n, u, 1-v, t, bn)
+                    elif 'xyznuv2tb' in primitives_group['groups'][0]['format']:
+                        vert = object.data.vertices[poly.vertices[loopIndex]]
+                        x, y, z = vert.co
+                        n = object.data.loops[vertexIndex].normal.copy()
+                        n = packNormal(n)
+                        u, v = uv_layer[vertexIndex].uv
+                        u2, v2 = uv2_layer[vertexIndex].uv
+                        t = object.data.loops[vertexIndex].tangent.copy()
+                        t = packNormal(t)
+                        bn = object.data.loops[vertexIndex].bitangent.copy()
+                        bn = packNormal(bn)
+                        XYZNUVTB = (x, z, y, n, u, 1-v, u2, 1-v2, t, bn)
                     elif 'xyznuvr' in primitives_group['groups'][0]['format']:
                         vert = object.data.vertices[poly.vertices[loopIndex]]
                         x, y, z = vert.co
                         n1, n2, n3 = object.data.loops[vertexIndex].normal.copy()
                         u, v = uv_layer[vertexIndex].uv
                         XYZNUVTB = (x, z, y, n1, n2, n3, u, 1-v, 0.002)
-                    elif 'xyznuviiiwwtb' in primitives_group['groups'][0]['format']:
+                    elif 'xyznuviiiwwtb' in primitives_group['groups'][0]['format'] or 'xyznuv2itb' in primitives_group['groups'][0]['format']:
                         vert = object.data.vertices[poly.vertices[loopIndex]]
                         x, y, z = vert.co
                         y = y
                         n = (object.data.loops[vertexIndex].normal.copy())
                         n = packNormal(n)
                         u, v = uv_layer[vertexIndex].uv
+                        if 'xyznuv2itb' in primitives_group['groups'][0]['format']:
+                            u2, v2 = uv2_layer[vertexIndex].uv
                         t = (object.data.loops[vertexIndex].tangent.copy())
                         t = packNormal(t)
                         bn = (object.data.loops[vertexIndex].bitangent.copy())
                         # print('test:',bn)
                         bn =packNormal(bn)
-                        XYZNUVTB = (x, z, y, n, u, 1-v)
+                        if 'xyznuv2itb' in primitives_group['groups'][0]['format']:
+                            XYZNUVTB = (x, z, y, n, u, 1-v, u2, 1-v2)
+                        else:
+                            XYZNUVTB = (x, z, y, n, u, 1-v)
                         TB = (t, bn)
                         if len(vert.groups) == 1:
                             index1 = encode_bone_index(vert.groups[0].group)
@@ -220,6 +260,42 @@ class BigWorldModelExporter(object):
                         IIIWW = (index1, index2, index3, weight1, weight2)
                         XYZNUVTB += IIIWW
                         XYZNUVTB += TB
+                    elif 'xyznuviiiww' in primitives_group['groups'][0]['format']:
+                        vert = object.data.vertices[poly.vertices[loopIndex]]
+                        x, y, z = vert.co
+                        n = (object.data.loops[vertexIndex].normal.copy())
+                        n = packNormal(n)
+                        u, v = uv_layer[vertexIndex].uv
+                        XYZNUVTB = (x, z, y, n, u, 1-v)
+                        if len(vert.groups) == 1:
+                            index1 = encode_bone_index(vert.groups[0].group)
+                            index2 = 0
+                            index3 = 0
+                            weight1 = 255
+                            weight2 = 0
+                        elif len(vert.groups) == 2:
+                            index1 = encode_bone_index(vert.groups[0].group)
+                            index2 = encode_bone_index(vert.groups[1].group)
+                            index3 = 0
+                            w1 = vert.groups[0].weight
+                            w2 = vert.groups[1].weight
+                            s = w1 + w2
+                            weight1 = int(w1 / s * 255)
+                            weight2 = int(w2 / s * 255)
+                        else:
+                            index1 = encode_bone_index(vert.groups[0].group)
+                            index2 = encode_bone_index(vert.groups[1].group)
+                            index3 = encode_bone_index(vert.groups[2].group)
+                            w1 = vert.groups[0].weight
+                            w2 = vert.groups[1].weight
+                            w3 = vert.groups[2].weight
+                            s = w1 + w2 + w3
+                            weight1 = int(w1 / s * 255)
+                            weight2 = int(w2 / s * 255)
+                        IIIWW = (index1, index2, index3, weight1, weight2)
+                        XYZNUVTB += IIIWW
+                        if 'xyznuviiiwwr' in primitives_group['groups'][0]['format']: #Skinned wire keeps its radius
+                            XYZNUVTB += (get_wire_radius(object, vert),)
                     elif 'xyznuv' in primitives_group['groups'][0]['format']:
                         vert = object.data.vertices[poly.vertices[loopIndex]]
                         x, y, z = vert.co
@@ -251,6 +327,8 @@ class BigWorldModelExporter(object):
                     print('   [Export Debug] Wire export')
                 elif 'xyznuviiiwwtb' in primitives_group['groups'][0]['format']:
                     print('   [Export Debug] Weighted export')
+                elif 'xyznuviiiwwr' in primitives_group['groups'][0]['format']:
+                    print('   [Export Debug] Skinned wire export')
                 elif 'xyznuv' in primitives_group['groups'][0]['format']:
                     print('   [Export Debug] Alpha export')
             #Number of vertices, triangles, loops for all groups and number of groups
@@ -292,6 +370,11 @@ class BigWorldModelExporter(object):
                     vertices_secsize = 32
                     vertices_pcformat = '<3fI2f2I'
                     vertices_format = pack('64s', vertices_format)
+                elif 'xyznuv2tb' in render_set['geometry']['primitiveGroups']['groups'][0]['format']:
+                    vertices_format = b'xyznuv2tb'
+                    vertices_secsize = 40
+                    vertices_pcformat = '<3fI4f2I'
+                    vertices_format = pack('64s', vertices_format)
                 elif 'xyznuvr' in render_set['geometry']['primitiveGroups']['groups'][0]['format']:
                     vertices_format = b'xyznuvr'
                     vertices_secsize = 36
@@ -301,6 +384,21 @@ class BigWorldModelExporter(object):
                     vertices_format = b'xyznuviiiwwtb'
                     vertices_secsize = 37
                     vertices_pcformat = '<3fI2f5B2I'
+                    vertices_format = pack('64s', vertices_format)
+                elif 'xyznuv2itb' in render_set['geometry']['primitiveGroups']['groups'][0]['format']:
+                    vertices_format = b'xyznuv2itb'
+                    vertices_secsize = 45
+                    vertices_pcformat = '<3fI4f5B2I'
+                    vertices_format = pack('64s', vertices_format)
+                elif 'xyznuviiiwwr' in render_set['geometry']['primitiveGroups']['groups'][0]['format']:
+                    vertices_format = b'xyznuviiiwwr'
+                    vertices_secsize = 33
+                    vertices_pcformat = '<3fI2f5Bf'
+                    vertices_format = pack('64s', vertices_format)
+                elif 'xyznuviiiww' in render_set['geometry']['primitiveGroups']['groups'][0]['format']:
+                    vertices_format = b'xyznuviiiww'
+                    vertices_secsize = 29
+                    vertices_pcformat = '<3fI2f5B'
                     vertices_format = pack('64s', vertices_format)
                 elif 'xyznuv' in render_set['geometry']['primitiveGroups']['groups'][0]['format']:
                     vertices_format = b'xyznuv'
@@ -422,7 +520,7 @@ class BigWorldModelExporter(object):
         for render_set in render_sets: #For each render set, 
             __renderSet = visual_document.createElement('renderSet') #Create unbound node RenderSet
             __treatAsWorldSpaceObject = visual_document.createElement('treatAsWorldSpaceObject') #Create unbound node treatAsWorldSpaceObject
-            if 'xyznuviiiwwtb' in render_set['geometry']['primitiveGroups']['groups'][0]['format']: #If weighted, mark as true
+            if 'iiiww' in render_set['geometry']['primitiveGroups']['groups'][0]['format']: #If weighted, mark as true
                 __treatAsWorldSpaceObject.appendChild(visual_document.createTextNode('true'))
             else: #Else, is false
                 __treatAsWorldSpaceObject.appendChild(visual_document.createTextNode('false'))
